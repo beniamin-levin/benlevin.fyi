@@ -55,6 +55,15 @@ else
   echo "Warning: $CV_PDF not found; keeping the CV copy already on the server" >&2
 fi
 
+# Kesem Pocket wishes bot settings (token + chat id), kept outside the repo.
+KP_ENV="${KP_ENV_FILE:-$HOME/.config/kesem-pocket/telegram.env}"
+if [[ -f "$KP_ENV" ]]; then
+  scp -i "$KEY_FILE" "$KP_ENV" "${SERVER_USER}@${SERVER_HOST}:/tmp/kp.env"
+  ssh -i "$KEY_FILE" "${SERVER_USER}@${SERVER_HOST}" "install -m 600 /tmp/kp.env /opt/benlevin.fyi/kp.env && rm -f /tmp/kp.env && mkdir -p /opt/benlevin.fyi/data"
+else
+  echo "Warning: $KP_ENV not found; wishes are counted but not sent to Telegram" >&2
+fi
+
 echo "==> 4. Configuring systemd and Nginx..."
 ssh -i "$KEY_FILE" "${SERVER_USER}@${SERVER_HOST}" "
   sudo chmod +x /tmp/benlevin-server

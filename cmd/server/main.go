@@ -45,6 +45,11 @@ func main() {
 	// CV PDF: live from GitHub, with the copy on disk as fallback
 	mux.Handle("/cv.pdf", newCVCache())
 
+	// Kesem Pocket "I want more levels" wishes: counted here, sent to Telegram once a day (wishes.go)
+	kp := newWishes()
+	mux.Handle("/kp/wish", kp)
+	go kp.run()
+
 	// Static file handler with security headers & caching
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		// Basic security headers

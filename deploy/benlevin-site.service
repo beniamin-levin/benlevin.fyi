@@ -9,6 +9,8 @@ Group=ubuntu
 WorkingDirectory=/opt/benlevin.fyi
 Environment="PORT=8081"
 Environment="HTTP_ADDR=127.0.0.1:8081"
+# Kesem Pocket wishes bot: KP_TELEGRAM_TOKEN, KP_TELEGRAM_CHAT (uploaded by deploy.sh, never in the repo)
+EnvironmentFile=-/opt/benlevin.fyi/kp.env
 ExecStart=/opt/benlevin.fyi/bin/server
 Restart=on-failure
 RestartSec=5
