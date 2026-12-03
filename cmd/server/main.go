@@ -49,6 +49,9 @@ func main() {
 	kp := newWishes()
 	mux.Handle("/kp/wish", kp)
 	go kp.run()
+	ft := newFTWishes() // Form & Tempo, the same way
+	mux.Handle("/ft/wish", ft)
+	go ft.run()
 
 	// Static file handler with security headers & caching
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

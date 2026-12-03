@@ -83,4 +83,21 @@ func TestWishes(t *testing.T) {
 	if w2.data.Days["2026-11-26"].Total != 4 || w2.data.Sent != "2026-11-27" {
 		t.Fatalf("not saved: %+v sent=%s", w2.data.Days["2026-11-26"], w2.data.Sent)
 	}
+
+	// Form & Tempo: its own games and file, its own name in the message
+	t.Setenv("FT_DATA", filepath.Join(t.TempDir(), "ft.json"))
+	f := newFTWishes()
+	f.api = tg.URL
+	f.now = func() time.Time { return time.Date(2026, 11, 29, 20, 30, 0, 0, f.zone) }
+	for body, code := range map[string]int{`{"game":"spindle","version":"1.1.0","lang":"ru"}`: 200, `{"game":"dinoko","lang":"he"}`: 400} {
+		rec := httptest.NewRecorder()
+		f.ServeHTTP(rec, httptest.NewRequest("POST", "/ft/wish", strings.NewReader(body)))
+		if rec.Code != code {
+			t.Fatalf("ft %s: %d", body, rec.Code)
+		}
+	}
+	f.tick()
+	if len(got) != 3 || got[2] != "🎮 Form & Tempo: 1 wish for more levels (29 Nov)\nSpindle & Pin 1\nLanguages: ru 1\nSince launch: Spindle & Pin 1" {
+		t.Fatalf("ft message: %q", got)
+	}
 }

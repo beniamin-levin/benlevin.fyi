@@ -1,6 +1,7 @@
 package main
 
-// Kesem Pocket "I want more levels" wishes.
+// "I want more levels" wishes, for Kesem Pocket (/kp/wish) and Form & Tempo (/ft/wish): one counter per app, each
+// with its own games, counts file and daily Telegram message (same bot and chat).
 //
 // The Android app (fyi.benlevin.kesemfizz) posts {"game":"dinoko","version":"1.7.0","lang":"he"} to /kp/wish when a
 // child who finished every level of a game taps the heart. Nothing else is sent and nothing about the sender is kept:
@@ -11,6 +12,7 @@ package main
 //   KP_TELEGRAM_TOKEN  the bot's token from BotFather
 //   KP_TELEGRAM_CHAT   Ben's chat id with the bot
 //   KP_DATA            the counts file (default /opt/benlevin.fyi/data/kp-wishes.json)
+//   FT_DATA            Form & Tempo's counts file (default /opt/benlevin.fyi/data/ft-wishes.json)
 
 import (
 	"encoding/json"
@@ -37,6 +39,13 @@ var kpGames = map[string]string{
 	"cater": "Caterpatter", "sprout": "Bunny Beds", "pond": "Pondtwins", "nooks": "Feathernooks",
 }
 
+// Form & Tempo (fyi.benlevin.quietcraft) games.
+var ftGames = map[string]string{
+	"wend": "Wendway", "atlas": "Stone Atlas", "grain": "Dual Grain", "amber": "Amber Grounds", "press": "Pressgrid",
+	"glaze": "Glazefit", "layer": "Layer & Order", "ivory": "Ivory Echoes", "slide": "Slidewright", "vector": "Vector Harbor",
+	"cadence": "Cadence Span", "kiln": "Arc & Shard", "rebound": "Rebound Atelier", "spindle": "Spindle & Pin", "silk": "Silkward Cut",
+}
+
 const kpDailyCap = 500 // more wishes than this in one day are not counted (someone is hammering the address)
 
 type kpDay struct {
@@ -52,6 +61,8 @@ type kpStore struct {
 
 type wishes struct {
 	mu    sync.Mutex
+	app   string            // the name in the message and the logs
+	games map[string]string // id -> name; any other id is refused
 	path  string
 	zone  *time.Location
 	token string
@@ -62,12 +73,22 @@ type wishes struct {
 }
 
 func newWishes() *wishes {
+	return newAppWishes("Kesem Pocket", kpGames, os.Getenv("KP_DATA"), "/opt/benlevin.fyi/data/kp-wishes.json")
+}
+
+func newFTWishes() *wishes {
+	return newAppWishes("Form & Tempo", ftGames, os.Getenv("FT_DATA"), "/opt/benlevin.fyi/data/ft-wishes.json")
+}
+
+func newAppWishes(app string, games map[string]string, path, def string) *wishes {
 	zone, err := time.LoadLocation("Asia/Jerusalem")
 	if err != nil {
 		zone = time.FixedZone("IST", 2*3600)
 	}
 	w := &wishes{
-		path:  os.Getenv("KP_DATA"),
+		app:   app,
+		games: games,
+		path:  path,
 		zone:  zone,
 		token: os.Getenv("KP_TELEGRAM_TOKEN"),
 		chat:  os.Getenv("KP_TELEGRAM_CHAT"),
@@ -76,11 +97,11 @@ func newWishes() *wishes {
 		data:  kpStore{Days: map[string]*kpDay{}},
 	}
 	if w.path == "" {
-		w.path = "/opt/benlevin.fyi/data/kp-wishes.json"
+		w.path = def
 	}
 	if b, err := os.ReadFile(w.path); err == nil {
 		if err := json.Unmarshal(b, &w.data); err != nil {
-			log.Printf("kp wishes: unreadable %s: %v", w.path, err)
+			log.Printf("%s wishes: unreadable %s: %v", w.app, w.path, err)
 		}
 	}
 	if w.data.Days == nil {
@@ -94,17 +115,17 @@ func (w *wishes) today() string { return w.now().In(w.zone).Format("2006-01-02")
 func (w *wishes) saveLocked() {
 	b, _ := json.MarshalIndent(w.data, "", " ")
 	if err := os.MkdirAll(filepath.Dir(w.path), 0o755); err != nil {
-		log.Printf("kp wishes: %v", err)
+		log.Printf("%s wishes: %v", w.app, err)
 		return
 	}
 	tmp := w.path + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o644); err == nil {
 		err = os.Rename(tmp, w.path)
 		if err != nil {
-			log.Printf("kp wishes: %v", err)
+			log.Printf("%s wishes: %v", w.app, err)
 		}
 	} else {
-		log.Printf("kp wishes: %v", err)
+		log.Printf("%s wishes: %v", w.app, err)
 	}
 }
 
@@ -125,7 +146,7 @@ func (w *wishes) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "bad request", http.StatusBadRequest)
 		return
 	}
-	if _, ok := kpGames[in.Game]; !ok {
+	if _, ok := w.games[in.Game]; !ok {
 		http.Error(rw, "unknown game", http.StatusBadRequest)
 		return
 	}
@@ -198,9 +219,9 @@ func (w *wishes) message(day string) string {
 	if d.Total == 1 {
 		word = "wish"
 	}
-	return fmt.Sprintf("🎮 Kesem Pocket: %d %s for more levels (%s)\n%s\nLanguages: %s\nSince launch: %s",
-		d.Total, word, t.Format("2 Jan"), name(sorted(d.Games), kpGames, " · "), name(sorted(d.Langs), nil, ", "),
-		name(sorted(all), kpGames, " · "))
+	return fmt.Sprintf("🎮 %s: %d %s for more levels (%s)\n%s\nLanguages: %s\nSince launch: %s",
+		w.app, d.Total, word, t.Format("2 Jan"), name(sorted(d.Games), w.games, " · "), name(sorted(d.Langs), nil, ", "),
+		name(sorted(all), w.games, " · "))
 }
 
 func (w *wishes) send(text string) error {
@@ -241,7 +262,7 @@ func (w *wishes) tick() {
 	for i, d := range days {
 		if texts[i] != "" {
 			if err := w.send(texts[i]); err != nil {
-				log.Printf("kp wishes: %v", err)
+				log.Printf("%s wishes: %v", w.app, err)
 				return
 			}
 		}
@@ -256,7 +277,7 @@ func (w *wishes) tick() {
 
 func (w *wishes) run() {
 	if w.token == "" || w.chat == "" {
-		log.Printf("kp wishes: no Telegram settings; wishes are counted, not sent")
+		log.Printf("%s wishes: no Telegram settings; wishes are counted, not sent", w.app)
 	}
 	for {
 		w.tick()
